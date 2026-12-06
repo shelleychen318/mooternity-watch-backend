@@ -7,7 +7,7 @@ import copy
 import pytest
 from pydantic import ValidationError
 
-from app.schemas import BoundingBox, Detection, EventPayload, EventType, Snapshot
+from app.schemas import BoundingBox, CalvingStage, Detection, EventPayload, EventType, Snapshot
 
 DESIGN_EXAMPLE_PAYLOAD = {
     "event_id": "evt_01HTX9P5N8K2J7QF3R4W6YABCD",
@@ -41,6 +41,10 @@ def test_event_type_enum_covers_known_set():
         "camera_offline",
         "error",
     }
+
+
+def test_calving_stage_enum_covers_known_set():
+    assert {s.value for s in CalvingStage} == {"waterbag", "legs", "head", "body"}
 
 
 def test_design_example_payload_parses():

@@ -20,6 +20,15 @@ class EventType(enum.StrEnum):
     ERROR = "error"
 
 
+class CalvingStage(enum.StrEnum):
+    """Known calving-detection classes."""
+
+    WATERBAG = "waterbag"
+    LEGS = "legs"
+    HEAD = "head"
+    BODY = "body"
+
+
 class BoundingBox(BaseModel):
     """Bounding box as fractions of the frame (0..1)."""
 

@@ -7,6 +7,7 @@ from app.schemas.classification import (
 )
 from app.schemas.event import (
     BoundingBox,
+    CalvingStage,
     Detection,
     EventPayload,
     EventType,
@@ -23,6 +24,7 @@ __all__ = [
     "DEFAULT_HANDLING_PATH",
     "SUPPORTED_MAJOR_VERSIONS",
     "BoundingBox",
+    "CalvingStage",
     "Detection",
     "EventPayload",
     "EventType",
