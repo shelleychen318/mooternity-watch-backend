@@ -15,8 +15,20 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from app.alerts.forwarding import get_alert_forwarder
 from app.db import get_session
 from app.main import create_app
+from app.models import Event
+
+
+class ForwarderSpy:
+    """Records events handed to the alert-forwarding seam."""
+
+    def __init__(self) -> None:
+        self.calls: list[Event] = []
+
+    def __call__(self, event: Event) -> None:
+        self.calls.append(event)
 
 
 @pytest.fixture
@@ -44,3 +56,11 @@ def client(db_session: Session) -> Iterator[TestClient]:
     finally:
         event.remove(db_session, "after_transaction_end", _restart_savepoint)
         app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def forwarder_spy(client: TestClient) -> ForwarderSpy:
+    """Override the alert-forwarding seam with a spy that records its calls."""
+    spy = ForwarderSpy()
+    client.app.dependency_overrides[get_alert_forwarder] = lambda: spy
+    return spy

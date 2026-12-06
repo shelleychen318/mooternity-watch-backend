@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Event
+from tests.api.conftest import ForwarderSpy
 from tests.conftest import make_device
 
 EVENTS_PATH = "/v1/events"
@@ -39,7 +40,7 @@ def _make_event_payload(**overrides: Any) -> dict[str, Any]:
         },
         "detections": [
             {
-                "label": "cow",
+                "label": "body",
                 "confidence": 0.95,
                 "bbox": {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4},
             }
@@ -232,3 +233,60 @@ def test_non_dedupe_integrity_error_is_surfaced(
     # Nothing persisted: the error surfaced instead of returning a bogus row.
     monkeypatch.undo()
     assert _count_events(db_session, payload["event_id"]) == 0
+
+
+def test_calving_event_is_forwarded_to_alert_seam(
+    client: TestClient, db_session: Session, forwarder_spy: ForwarderSpy
+) -> None:
+    make_device(db_session, device_key=VALID_KEY)
+    payload = _make_event_payload(event_type="calving_detected")
+
+    resp = _post(client, payload)
+
+    assert resp.status_code == 201
+    assert len(forwarder_spy.calls) == 1
+    assert forwarder_spy.calls[0].event_id == payload["event_id"]
+
+
+def test_non_alert_event_is_not_forwarded(
+    client: TestClient, db_session: Session, forwarder_spy: ForwarderSpy
+) -> None:
+    make_device(db_session, device_key=VALID_KEY)
+    payload = _make_event_payload(event_type="cow_detected")
+
+    resp = _post(client, payload)
+
+    assert resp.status_code == 201
+    assert forwarder_spy.calls == []
+
+
+def test_reposted_event_is_not_forwarded_again(
+    client: TestClient, db_session: Session, forwarder_spy: ForwarderSpy
+) -> None:
+    make_device(db_session, device_key=VALID_KEY)
+    payload = _make_event_payload(event_type="calving_detected")
+
+    _post(client, payload)
+    _post(client, payload)
+
+    # A dedupe hit routes nothing: the first insert already forwarded.
+    assert len(forwarder_spy.calls) == 1
+
+
+def test_calving_stage_label_persists_and_forwards(
+    client: TestClient, db_session: Session, forwarder_spy: ForwarderSpy
+) -> None:
+    """A calving event tagged with a stage label persists and routes alert-worthy."""
+    make_device(db_session, device_key=VALID_KEY)
+    payload = _make_event_payload(event_type="calving_detected")
+    payload["detections"][0]["label"] = "waterbag"
+
+    resp = _post(client, payload)
+
+    assert resp.status_code == 201
+    row = db_session.scalar(select(Event).where(Event.event_id == payload["event_id"]))
+    assert row is not None
+    assert row.event_type == "calving_detected"
+    assert row.detections[0]["label"] == "waterbag"
+    assert _count_events(db_session, payload["event_id"]) == 1
+    assert len(forwarder_spy.calls) == 1

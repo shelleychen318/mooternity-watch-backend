@@ -9,13 +9,15 @@ from __future__ import annotations
 import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.alerts.forwarding import AlertForwarder, get_alert_forwarder
 from app.api.deps import CurrentDevice, DbSession
 from app.models import Device, Event
+from app.schemas.classification import HandlingPath, classify
 from app.schemas.event import EventPayload
 from app.schemas.version import UnsupportedSchemaVersionError, parse_event
 
@@ -48,6 +50,7 @@ def create_event(
     device: CurrentDevice,
     session: DbSession,
     raw: Annotated[Any, Body()],
+    forward_alert: Annotated[AlertForwarder, Depends(get_alert_forwarder)],
 ) -> CreateEventResponse:
     """Validate, persist (idempotently), and acknowledge an edge-device event."""
     try:
@@ -79,6 +82,9 @@ def create_event(
             event_id=existing.event_id,
             received_timestamp=existing.received_timestamp,
         )
+
+    if classify(payload.event_type) is HandlingPath.ALERT_WORTHY:
+        forward_alert(event)
 
     return CreateEventResponse(
         event_id=event.event_id,

@@ -159,7 +159,7 @@ stays compatible with this backend.
   },
   "detections": [
     {
-      "label": "calving",
+      "label": "body",
       "confidence": 0.95,
       "bbox": { "x": 0.34, "y": 0.21, "width": 0.28, "height": 0.41 }
     }
@@ -252,7 +252,7 @@ BODY=$(cat <<JSON
     "captured_at": "2026-02-14T03:21:47.100Z"
   },
   "detections": [
-    { "label": "calving", "confidence": 0.95,
+    { "label": "body", "confidence": 0.95,
       "bbox": { "x": 0.34, "y": 0.21, "width": 0.28, "height": 0.41 } }
   ],
   "metadata": { "model_version": "calving-detector-v2.3" }
