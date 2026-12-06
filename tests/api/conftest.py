@@ -25,10 +25,10 @@ class ForwarderSpy:
     """Records events handed to the alert-forwarding seam."""
 
     def __init__(self) -> None:
-        self.calls: list[Event] = []
+        self.calls: list[tuple[Session, Event]] = []
 
     def __call__(self, session: Session, event: Event) -> None:
-        self.calls.append(event)
+        self.calls.append((session, event))
 
 
 @pytest.fixture

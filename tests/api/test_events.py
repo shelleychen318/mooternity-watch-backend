@@ -249,7 +249,7 @@ def test_calving_event_is_forwarded_to_alert_seam(
 
     assert resp.status_code == 201
     assert len(forwarder_spy.calls) == 1
-    assert forwarder_spy.calls[0].event_id == payload["event_id"]
+    assert forwarder_spy.calls[0][1].event_id == payload["event_id"]
 
 
 def test_non_alert_event_is_not_forwarded(
