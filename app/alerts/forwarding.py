@@ -1,8 +1,7 @@
 """Forwarding seam for alert-worthy events.
 
 The ingestion endpoint calls the forwarder for every event the classifier routes
-to the alert-worthy path. The default forwarder delegates to the Alert Engine
-(:mod:`app.alerts.engine`).
+to the alert-worthy path. The default forwarder delegates to the Alert Engine.
 """
 
 from __future__ import annotations
