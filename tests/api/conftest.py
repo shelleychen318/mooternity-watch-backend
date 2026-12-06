@@ -27,7 +27,7 @@ class ForwarderSpy:
     def __init__(self) -> None:
         self.calls: list[Event] = []
 
-    def __call__(self, event: Event) -> None:
+    def __call__(self, session: Session, event: Event) -> None:
         self.calls.append(event)
 
 

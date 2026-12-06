@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Event
+from app.models import Alert, Event
 from tests.api.conftest import ForwarderSpy
 from tests.conftest import make_device
 
@@ -61,6 +61,10 @@ def _post(client: TestClient, payload: dict[str, Any], *, key: str = VALID_KEY) 
 
 def _count_events(session: Session, event_id: str) -> int:
     return session.scalar(select(func.count()).select_from(Event).where(Event.event_id == event_id))
+
+
+def _count_alerts(session: Session) -> int:
+    return session.scalar(select(func.count()).select_from(Alert))
 
 
 def test_valid_payload_persists_one_row(client: TestClient, db_session: Session) -> None:
@@ -290,3 +294,40 @@ def test_calving_stage_label_persists_and_forwards(
     assert row.detections[0]["label"] == "waterbag"
     assert _count_events(db_session, payload["event_id"]) == 1
     assert len(forwarder_spy.calls) == 1
+
+
+def test_calving_event_creates_one_alert(client: TestClient, db_session: Session) -> None:
+    device = make_device(db_session, device_key=VALID_KEY)
+    payload = _make_event_payload(event_type="calving_detected")
+
+    resp = _post(client, payload)
+
+    assert resp.status_code == 201
+    assert _count_alerts(db_session) == 1
+    event = db_session.scalar(select(Event).where(Event.event_id == payload["event_id"]))
+    alert = db_session.scalar(select(Alert))
+    assert alert.event_id == event.id
+    assert alert.farm_id == device.farm_id
+
+
+def test_cow_event_creates_no_alert(client: TestClient, db_session: Session) -> None:
+    make_device(db_session, device_key=VALID_KEY)
+    payload = _make_event_payload(event_type="cow_detected")
+
+    resp = _post(client, payload)
+
+    assert resp.status_code == 201
+    assert _count_alerts(db_session) == 0
+
+
+def test_reposted_calving_event_creates_only_one_alert(
+    client: TestClient, db_session: Session
+) -> None:
+    make_device(db_session, device_key=VALID_KEY)
+    payload = _make_event_payload(event_type="calving_detected")
+
+    _post(client, payload)
+    _post(client, payload)
+
+    # The dedupe hit on the second post never reaches the Alert Engine.
+    assert _count_alerts(db_session) == 1
