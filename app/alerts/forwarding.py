@@ -1,31 +1,28 @@
-"""Forwarding seam for alert-worthy events."""
+"""Forwarding seam for alert-worthy events.
+
+The ingestion endpoint calls the forwarder for every event the classifier routes
+to the alert-worthy path. The default forwarder delegates to the Alert Engine.
+"""
 
 from __future__ import annotations
 
-import logging
 from typing import Protocol
 
-from app.models import Event
+from sqlalchemy.orm import Session
 
-logger = logging.getLogger(__name__)
+from app.alerts.engine import create_alert_for_event
+from app.models import Event
 
 
 class AlertForwarder(Protocol):
     """Receives events the classifier routed to the alert-worthy path."""
 
-    def __call__(self, event: Event) -> None: ...
+    def __call__(self, session: Session, event: Event) -> None: ...
 
 
-def handle_alert_worthy(event: Event) -> None:
-    """Default forwarder: record that an alert-worthy event was received."""
-    logger.info(
-        "alert-worthy event received",
-        extra={
-            "event_id": event.event_id,
-            "event_type": event.event_type,
-            "farm_id": str(event.farm_id),
-        },
-    )
+def handle_alert_worthy(session: Session, event: Event) -> None:
+    """Default forwarder: hand the event to the Alert Engine."""
+    create_alert_for_event(session, event)
 
 
 def get_alert_forwarder() -> AlertForwarder:

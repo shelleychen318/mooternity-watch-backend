@@ -84,7 +84,8 @@ def create_event(
         )
 
     if classify(payload.event_type) is HandlingPath.ALERT_WORTHY:
-        forward_alert(event)
+        forward_alert(session, event)
+        session.commit()
 
     return CreateEventResponse(
         event_id=event.event_id,
