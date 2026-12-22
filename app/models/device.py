@@ -1,9 +1,4 @@
-"""Device model.
-
-An edge device belonging to a farm. ``device_key`` is the per-device credential
-string used to authenticate ingestion requests. ``last_seen_at`` tracks the
-most recent contact for operational monitoring.
-"""
+"""Device model: an edge device whose ``device_key`` authenticates ingestion."""
 
 from __future__ import annotations
 

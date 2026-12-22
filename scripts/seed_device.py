@@ -1,10 +1,7 @@
 """Seed a device credential for a farm and print its key once.
 
-There is no self-service device-registration API yet, so an operator uses this
-script to insert a ``devices`` row with a freshly generated, high-entropy
-credential and print that credential exactly once. Copy the printed key and
-configure it onto the device out-of-band; it is stored raw in the database and
-is not recoverable in plaintext from any other output here.
+Inserts a ``devices`` row with a generated high-entropy key. Copy the printed key
+onto the device; it is not printed again.
 
 Usage (local, against the compose Postgres)::
 
@@ -52,9 +49,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def seed_device(*, farm_id: uuid.UUID | None, farm_name: str | None) -> tuple[Device, str]:
     """Insert a device with a generated key; return the device and the raw key.
 
-    Exactly one of ``farm_id`` / ``farm_name`` must be given. The raw key is
-    returned so the caller can print it once; it is also what lands in the
-    column, so there is nothing else to recover it from.
+    Exactly one of ``farm_id`` / ``farm_name`` must be given.
     """
     device_key = secrets.token_urlsafe(32)
 

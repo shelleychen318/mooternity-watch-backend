@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.config import Environment, Settings
 from app.storage.client import build_s3_client
-from tests.storage.conftest import S3Harness
+from tests.conftest import S3Harness
 
 
 def test_client_reaches_store(s3: S3Harness) -> None:

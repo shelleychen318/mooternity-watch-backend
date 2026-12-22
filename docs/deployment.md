@@ -40,7 +40,7 @@ key settings **unset** so boto3 falls through to the role:
 # MW_S3_SECRET_ACCESS_KEY
 ```
 
-These have no code defaults; the local MinIO values (`http://localhost:9000`,
+These have no code defaults; the local s3mock values (`http://localhost:9000`,
 `minioadmin`) live only in `.env`, so they cannot leak into a deploy. Leaving the
 three vars unset is the correct prod configuration.
 
@@ -118,18 +118,15 @@ the health check reports `database: ok`. The container is single-platform, so
 build for **linux/amd64** to match the Fargate `X86_64` runtime (an Apple-silicon
 Mac defaults to arm64, which crash-loops with an exec-format error).
 
-> **The GitHub Actions deploy (`deploy.yml`) does not work on this account.** It
-> authenticates with GitHub OIDC, which assumes a role via a principal *outside*
-> this AWS organization. The account's managed resource control policy denies
-> `sts:*` (and `ecr:*`, `s3:*`, `secretsmanager:*`, ...) to any non-service
-> principal whose `aws:PrincipalOrgID` is not this org, so every GitHub OIDC
-> `AssumeRoleWithWebIdentity` is denied with "Not authorized to perform
-> sts:AssumeRoleWithWebIdentity" — regardless of the role's trust policy. This is
-> a guardrail of the free sign-up experience and can't be edited. The `moo-deploy`
-> role and `deploy.yml` are kept in place but dormant; a manual deploy from an
-> in-org identity (below) is the working path. Lifting this would require
-> activating advanced AWS features (a project-owner billing decision in AWS
-> Settings), not a repo change.
+> **Deploying from GitHub Actions is not possible on this account.** GitHub OIDC
+> assumes a role via a principal *outside* this AWS organization, and the
+> account's managed resource control policy denies `sts:*` (and `ecr:*`, `s3:*`,
+> `secretsmanager:*`, ...) to any non-service principal whose `aws:PrincipalOrgID`
+> is not this org. Every `AssumeRoleWithWebIdentity` is therefore denied,
+> regardless of the role's trust policy. This guardrail of the free sign-up
+> experience can't be edited, so the manual deploy from an in-org identity below
+> is the only path. Lifting it would require activating advanced AWS features (a
+> billing decision in AWS Settings), not a repo change.
 
 > **`--force-new-deployment` alone does NOT pick up a new image.** The
 > Express-generated task definition pins the container image by **digest**

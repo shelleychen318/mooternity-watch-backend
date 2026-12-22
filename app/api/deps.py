@@ -1,14 +1,11 @@
-"""Request-scoped API dependencies.
+"""Request-scoped API dependencies: device bearer-key auth and DB session.
 
-Authenticates an edge device from an ``Authorization: Bearer <device_key>``
-header, matching against ``devices.device_key``. The authenticated device
-carries the ``farm_id`` that scopes downstream requests.
+The authenticated device carries the ``farm_id`` that scopes downstream requests.
 """
 
 from __future__ import annotations
 
 import datetime
-import secrets
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -45,10 +42,6 @@ def get_current_device(
 
     device = session.scalar(select(Device).where(Device.device_key == presented))
     if device is None:
-        raise _UNAUTHORIZED
-
-    # Constant-time compare to avoid a timing side-channel on the key bytes.
-    if not secrets.compare_digest(device.device_key, presented):
         raise _UNAUTHORIZED
 
     device.last_seen_at = datetime.datetime.now(datetime.UTC)

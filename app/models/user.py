@@ -1,8 +1,4 @@
-"""User model.
-
-A producer/operator belonging to a farm. ``role`` is a free-form string for now.
-``phone`` and ``email`` feed the notification channels.
-"""
+"""User model: a producer or operator on a farm; ``phone``/``email`` feed notifications."""
 
 from __future__ import annotations
 

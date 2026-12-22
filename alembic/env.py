@@ -10,16 +10,10 @@ from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config, pool
 
+import app.models  # noqa: F401  (registers all tables on Base.metadata)
 from alembic import context
 from app.config import get_settings
 from app.db import Base
-
-# Importing the models package registers all tables on Base.metadata.
-# (Safe no-op until models exist in Milestone 1.)
-try:  # pragma: no cover - models arrive in M1
-    import app.models  # noqa: F401
-except ModuleNotFoundError:
-    pass
 
 config = context.config
 

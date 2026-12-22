@@ -63,9 +63,7 @@ def test_production_custom_endpoint_still_requires_s3_keys():
 
 
 def test_s3_has_no_code_defaults(monkeypatch):
-    """S3 endpoint and keys have no code defaults; unset, they load as None (real-AWS
-    task-role path). The MinIO values live only in .env, so they cannot leak into a
-    deploy. _env_file=None + delenv mimic the Fargate task (no .env, vars unset)."""
+    """With no .env and no vars set (as on Fargate), S3 endpoint and keys load as None."""
     for var in ("MW_S3_ENDPOINT_URL", "MW_S3_ACCESS_KEY_ID", "MW_S3_SECRET_ACCESS_KEY"):
         monkeypatch.delenv(var, raising=False)
     s = Settings(

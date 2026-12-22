@@ -123,6 +123,13 @@ bucket, never the real snapshot bucket):
 MW_S3_REAL_TEST=1 .venv/bin/pytest tests/storage/test_s3_real.py
 ```
 
+`MW_S3_REAL_TEST` must be set in the shell; it is read from the process
+environment, so putting it in `.env` has no effect. `MW_S3_ENDPOINT_URL` must be
+unset. The AWS identity needs these actions on `arn:aws:s3:::moo-snapshots-citest-*`
+(and its objects): `s3:CreateBucket`, `s3:PutBucketPublicAccessBlock`,
+`s3:ListBucket`, `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, and
+`s3:DeleteBucket` (`HeadBucket` is authorized by `ListBucket`).
+
 ## Data model
 
 Structured data lives in PostgreSQL, modelled with SQLAlchemy under

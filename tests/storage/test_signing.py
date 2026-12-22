@@ -11,7 +11,7 @@ import requests
 
 from app.storage.references import ReferenceError
 from app.storage.signing import generate_signed_url
-from tests.storage.conftest import S3Harness
+from tests.conftest import S3Harness
 
 
 def test_signed_url_fetches_object(s3: S3Harness) -> None:

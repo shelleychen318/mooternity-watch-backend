@@ -1,10 +1,7 @@
 """Snapshot reference parsing, validation, and resolution.
 
-Snapshot images are uploaded to S3 by the edge device; the backend stores only
-references to them. A reference arrives untrusted and must be validated before
-use: it must target the configured bucket and a key under the allowed prefix.
-
-Accepted reference forms, each resolved to a ``(bucket, key)`` pair:
+References arrive untrusted and must target the configured bucket and a key
+under the allowed prefix. Accepted forms, each resolved to ``(bucket, key)``:
 
 - ``s3://bucket/key``
 - virtual-host-style URL: ``https://bucket.s3.region.amazonaws.com/key``
@@ -15,18 +12,12 @@ Accepted reference forms, each resolved to a ``(bucket, key)`` pair:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlparse
 
 from botocore.exceptions import ClientError
 
 from app.config import Settings, get_settings
-from app.storage.client import get_s3_client
-
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from mypy_boto3_s3 import S3Client
-else:
-    S3Client = object
+from app.storage.client import S3Client, get_s3_client
 
 
 class ReferenceError(ValueError):
@@ -55,11 +46,7 @@ class ResolvedSnapshot:
 
 
 def parse_reference(ref: str, *, settings: Settings | None = None) -> SnapshotReference:
-    """Parse a raw reference string into a ``(bucket, key)`` pair.
-
-    This only parses — it does not check the bucket/prefix allow-list (see
-    :func:`validate_reference`) or whether the object exists. A bare key is
-    interpreted as living in the configured bucket.
+    """Parse a raw reference into ``(bucket, key)`` without enforcing the allow-list.
 
     Raises:
         ReferenceError: the reference is empty or cannot be parsed into a key.
@@ -74,13 +61,11 @@ def parse_reference(ref: str, *, settings: Settings | None = None) -> SnapshotRe
     scheme = parsed.scheme.lower()
 
     if scheme == "s3":
-        # s3://bucket/key
         bucket = parsed.netloc
         key = parsed.path.lstrip("/")
     elif scheme in ("http", "https"):
         bucket, key = _parse_http_reference(parsed, settings)
     elif not scheme:
-        # Bare key -> configured bucket.
         bucket = settings.s3_bucket
         key = ref.lstrip("/")
     else:
@@ -94,11 +79,9 @@ def parse_reference(ref: str, *, settings: Settings | None = None) -> SnapshotRe
 
 
 def _parse_http_reference(parsed, settings: Settings) -> tuple[str, str]:
-    """Extract ``(bucket, key)`` from an http(s) S3 URL.
+    """Extract ``(bucket, key)`` from a virtual-host or path-style S3 URL.
 
-    Handles both virtual-host-style (``bucket.s3....amazonaws.com/key``) and
-    path-style (``host/bucket/key``) URLs. For virtual-host style we only treat
-    the leading label as a bucket when the host is an AWS S3 endpoint; any other
+    The leading host label is read as a bucket only for AWS S3 hosts; any other
     host is treated as path-style.
     """
     host = parsed.netloc.split(":")[0].lower()
@@ -111,11 +94,10 @@ def _parse_http_reference(parsed, settings: Settings) -> tuple[str, str]:
         if bucket:
             return bucket, path
 
-    # Path-style: first path segment is the bucket, the rest is the key.
+    # Path-style: first segment is the bucket. A single segment is treated as
+    # a key in the configured bucket.
     first, _, rest = path.partition("/")
     if not rest:
-        # Only a bucket with no key, or a single path segment we must treat as
-        # a bucket-less key under the configured bucket.
         return settings.s3_bucket, path
     return first, rest
 
@@ -151,9 +133,7 @@ def resolve_reference(
     settings: Settings | None = None,
     client: S3Client | None = None,
 ) -> ResolvedSnapshot:
-    """Validate ``ref`` and confirm the object exists via ``head_object``.
-
-    Returns the object's size and content-type on success.
+    """Validate ``ref`` and confirm the object exists, returning its size and type.
 
     Raises:
         ReferenceError: the reference is malformed or outside the trust boundary.

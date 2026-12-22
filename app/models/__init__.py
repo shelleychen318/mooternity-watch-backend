@@ -1,9 +1,4 @@
-"""ORM models package.
-
-Importing this package registers every model's table on ``Base.metadata``,
-which is what Alembic's autogenerate and the test fixtures rely on. Each model
-is defined in its own module and re-exported here.
-"""
+"""ORM models. Importing this package registers every table on ``Base.metadata``."""
 
 from __future__ import annotations
 
