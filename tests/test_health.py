@@ -22,10 +22,7 @@ def test_health_returns_200():
 def test_health_reports_environment_and_stays_live_without_db(monkeypatch):
     """/health stays live and reports the environment when the DB is unreachable.
 
-    Liveness must not depend on the database: with the DB probe failing, the
-    endpoint still returns 200 and reports ``database: "unavailable"`` rather
-    than erroring, so an orchestrator does not restart a healthy process over a
-    transient DB outage.
+    An orchestrator must not restart a healthy process over a transient DB outage.
     """
     staging = Settings(environment=Environment.STAGING, auth_secret="a-real-secret")
     monkeypatch.setattr("app.main.get_settings", lambda: staging)

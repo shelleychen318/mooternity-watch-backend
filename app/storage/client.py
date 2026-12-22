@@ -1,10 +1,7 @@
 """boto3 S3 client factory.
 
-The client is built from :class:`~app.config.Settings`. When
-``s3_endpoint_url`` is set, requests go to that endpoint with path-style
-addressing (``http://host:port/bucket/key``), which S3-compatible stores
-require; when unset, requests go to AWS S3 with default virtual-host
-addressing.
+With ``s3_endpoint_url`` set, requests use path-style addressing (required by
+S3-compatible stores); otherwise they go to the regional AWS S3 endpoint.
 """
 
 from __future__ import annotations
@@ -24,11 +21,7 @@ else:
 
 
 def build_s3_client(settings: Settings) -> S3Client:
-    """Build an uncached boto3 S3 client from ``settings``.
-
-    Prefer :func:`get_s3_client`; this builder lets callers construct a client
-    against overridden ``Settings`` without clearing the cache.
-    """
+    """Build an uncached S3 client, e.g. for overridden ``Settings``."""
     client_kwargs: dict[str, object] = {"region_name": settings.s3_region}
 
     # When creds are unset, botocore's default provider chain supplies them.

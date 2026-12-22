@@ -1,35 +1,33 @@
-"""Shared pytest fixtures and model factories for database-backed tests.
+"""Shared pytest fixtures: database session, model factories, and in-process S3.
 
-The ``db_session`` fixture skips when no database is reachable (keeping the
-suite green without a Postgres service), creates the schema once per session,
-and wraps each test in a transaction that is rolled back for isolation.
-
-The ``make_*`` factories build the entity graph (farm -> device/user -> event
--> alert) so individual tests only construct what is unique to them.
+``db_session`` skips when no database is reachable and wraps each test in a
+rolled-back transaction. The ``s3`` fixture serves S3 from ``moto``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 import pytest
+from moto import mock_aws
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 import app.models  # noqa: F401  (registers all tables on Base.metadata)
-from app.config import get_settings
+from app.config import Environment, Settings, get_settings
 from app.db import Base
 from app.models import Alert, Device, Event, Farm, User
+from app.storage.client import S3Client, build_s3_client
+
+TEST_BUCKET = "moo-snapshots"
+TEST_PREFIX = "snapshots/"
 
 
 @pytest.fixture(scope="session")
 def test_engine() -> Engine:
-    """Engine bound to the dedicated test database.
-
-    Isolated from the app's engine so the suite never creates or drops schema
-    in the dev/app database.
-    """
+    """Engine for the test database, so the suite never touches the app database."""
     return create_engine(str(get_settings().test_database_url), pool_pre_ping=True)
 
 
@@ -60,8 +58,7 @@ def db_session(test_engine: Engine, _schema: None) -> Iterator[Session]:
 
 
 # --- Model factories --------------------------------------------------------
-# Each factory inserts (flushes) and returns the entity, creating any required
-# parents when they are not supplied.
+# Each factory flushes and returns the entity, creating missing parents.
 
 
 def make_farm(session: Session, *, name: str = "Test Farm") -> Farm:
@@ -132,3 +129,47 @@ def make_alert(
     session.add(alert)
     session.flush()
     return alert
+
+
+# --- In-process S3 ----------------------------------------------------------
+
+
+@dataclass
+class S3Harness:
+    """Client, settings, and bucket/prefix for a storage test."""
+
+    client: S3Client
+    settings: Settings
+    bucket: str
+    prefix: str
+
+    def put(self, key: str, body: bytes = b"snapshot-bytes") -> None:
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
+
+
+@pytest.fixture
+def s3_settings() -> Settings:
+    """Settings with no endpoint override (so moto serves the client) and dummy creds."""
+    return Settings(
+        environment=Environment.TEST,
+        s3_endpoint_url=None,
+        s3_region="us-east-1",
+        s3_bucket=TEST_BUCKET,
+        s3_snapshot_prefix=TEST_PREFIX,
+        s3_access_key_id="testing",
+        s3_secret_access_key="testing",
+    )
+
+
+@pytest.fixture
+def s3(s3_settings: Settings) -> Iterator[S3Harness]:
+    """In-process S3 with the snapshots bucket created."""
+    with mock_aws():
+        client = build_s3_client(s3_settings)
+        client.create_bucket(Bucket=s3_settings.s3_bucket)
+        yield S3Harness(
+            client=client,
+            settings=s3_settings,
+            bucket=s3_settings.s3_bucket,
+            prefix=s3_settings.s3_snapshot_prefix,
+        )

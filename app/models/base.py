@@ -1,9 +1,6 @@
-"""Reusable model mixins shared across the data model.
+"""Model mixins for a UUID primary key and a ``created_at`` timestamp.
 
-- ``UUIDPrimaryKey`` — a UUID ``id`` primary key, generated server-side by
-  Postgres (``gen_random_uuid()``) so the database owns identity even for rows
-  inserted outside the ORM.
-- ``TimestampMixin`` — a ``created_at`` column set server-side on insert.
+Both are generated server-side so rows inserted outside the ORM get them too.
 """
 
 from __future__ import annotations

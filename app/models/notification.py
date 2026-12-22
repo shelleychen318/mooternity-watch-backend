@@ -1,13 +1,7 @@
-"""Notification model.
+"""Notification model, doubling as the notification job queue.
 
-This table doubles as a job queue for the Notification Worker: rows are
-inserted as ``pending`` by the Alert Engine, then a background worker polls for
-due rows, dispatches them, and transitions each to ``sent`` or ``failed``.
-
-- ``channel`` / ``status`` are DB-native enums for integrity.
-- ``attempts``, ``next_retry_at``, ``last_error`` support retry-with-backoff.
-- A composite index on ``(status, next_retry_at)`` makes polling for due
-  ``pending`` rows efficient.
+Rows start ``pending`` and move to ``sent`` or ``failed``; ``attempts``,
+``next_retry_at`` and ``last_error`` support retry with backoff.
 """
 
 from __future__ import annotations

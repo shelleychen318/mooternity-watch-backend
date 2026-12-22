@@ -1,50 +1,24 @@
-"""Snapshot upload-URL endpoint. Auth decisions live in ``test_device_auth``."""
+"""Snapshot upload-URL endpoint."""
 
 from __future__ import annotations
-
-from collections.abc import Iterator
 
 import pytest
 import requests
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.config import Environment, Settings
-from app.storage.client import build_s3_client
-from tests.conftest import make_device
-from tests.storage.conftest import S3Harness
+from tests.conftest import S3Harness, make_device
 
 UPLOAD_URL_PATH = "/v1/snapshots/upload-url"
 VALID_KEY = "dev_seeded_key_for_tests"
 
 
 @pytest.fixture
-def wired_s3(monkeypatch: pytest.MonkeyPatch) -> Iterator[S3Harness]:
-    """In-process S3 (moto) with the endpoint's settings + client pointed at it."""
-    moto = pytest.importorskip("moto")
-    settings = Settings(
-        environment=Environment.TEST,
-        s3_endpoint_url=None,
-        s3_region="us-east-1",
-        s3_bucket="moo-snapshots",
-        s3_snapshot_prefix="snapshots/",
-        s3_access_key_id="testing",
-        s3_secret_access_key="testing",
-    )
-    with moto.mock_aws():
-        client = build_s3_client(settings)
-        client.create_bucket(Bucket=settings.s3_bucket)
-        monkeypatch.setattr("app.api.snapshots.get_settings", lambda: settings)
-        monkeypatch.setattr(
-            "app.storage.signing.get_s3_client",
-            lambda: build_s3_client(settings),
-        )
-        yield S3Harness(
-            client=client,
-            settings=settings,
-            bucket=settings.s3_bucket,
-            prefix=settings.s3_snapshot_prefix,
-        )
+def wired_s3(s3: S3Harness, monkeypatch: pytest.MonkeyPatch) -> S3Harness:
+    """In-process S3 with the endpoint's settings and client pointed at it."""
+    monkeypatch.setattr("app.api.snapshots.get_settings", lambda: s3.settings)
+    monkeypatch.setattr("app.storage.signing.get_s3_client", lambda: s3.client)
+    return s3
 
 
 def _post(client: TestClient, event_id: str) -> object:

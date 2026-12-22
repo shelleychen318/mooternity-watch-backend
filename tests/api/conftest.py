@@ -1,9 +1,8 @@
 """A TestClient wired to the test database's transaction.
 
-Handlers commit (device auth stamps ``last_seen_at``), so the session is joined
-to the fixture's outer transaction with a SAVEPOINT that restarts on each commit
-— keeping per-test isolation while letting the handler commit as in production
-(SQLAlchemy's "join an external transaction" recipe).
+Handlers commit, so the session joins the fixture's outer transaction via a
+SAVEPOINT that restarts on each commit (SQLAlchemy's "join an external
+transaction" recipe), keeping per-test isolation.
 """
 
 from __future__ import annotations

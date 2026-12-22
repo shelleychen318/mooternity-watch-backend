@@ -1,12 +1,4 @@
-"""Database engine, session management, and the ORM declarative base.
-
-Exposes:
-- ``engine`` / ``SessionLocal`` for SQLAlchemy access.
-- ``Base`` — the declarative base that all models inherit from.
-- ``get_session`` — a FastAPI dependency yielding a request-scoped session.
-- ``check_connection`` — a lightweight connectivity probe used by tests and
-  the ``/health`` endpoint.
-"""
+"""Database engine, session factory, ORM declarative base, and connectivity probe."""
 
 from __future__ import annotations
 
@@ -24,11 +16,7 @@ class Base(DeclarativeBase):
 
 _settings = get_settings()
 
-engine = create_engine(
-    str(_settings.database_url),
-    pool_pre_ping=True,
-    future=True,
-)
+engine = create_engine(str(_settings.database_url), pool_pre_ping=True)
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 

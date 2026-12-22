@@ -213,9 +213,8 @@ def test_non_dedupe_integrity_error_is_surfaced(
 ) -> None:
     """An IntegrityError that is not an ``event_id`` retry must not be swallowed.
 
-    The handler only treats a commit failure as a no-op dedupe when the stored
-    row is this device's same-id event. A violation with no such row (e.g. a
-    different integrity cause) must propagate, not masquerade as a 201.
+    Dedupe applies only when this device's same-id row exists; otherwise the
+    error propagates instead of masquerading as a 201.
     """
     make_device(db_session, device_key=VALID_KEY)
     payload = _make_event_payload()

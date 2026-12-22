@@ -13,8 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Event
 from app.storage.retention import PurgeError, purge
-from tests.conftest import make_device, make_event
-from tests.storage.conftest import S3Harness
+from tests.conftest import S3Harness, make_device, make_event
 
 NOW = datetime.datetime.now(datetime.UTC)
 CUTOFF = NOW - datetime.timedelta(days=90)
@@ -115,8 +114,7 @@ def test_cutoff_defaults_to_retention_days(db_session: Session, s3: S3Harness) -
 class _DeleteErrorClient:
     """Wraps an S3 client so delete_objects reports a per-key failure.
 
-    S3 returns HTTP 200 with an ``Errors`` list on partial failure rather than
-    raising; this reproduces that so we can assert purge aborts before rows.
+    Real S3 returns 200 with an ``Errors`` list on partial failure instead of raising.
     """
 
     def __init__(self, inner: object) -> None:

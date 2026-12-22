@@ -11,7 +11,7 @@ persists them, runs alert logic, and dispatches notifications, while exposing a
 REST + SSE API to the frontend.
 
 **Stack:** Python 3.11+ · FastAPI · PostgreSQL (SQLAlchemy 2.0 + Alembic) ·
-S3/MinIO · SSE · Twilio (SMS) · FCM (push) · Docker.
+S3 (s3mock locally) · SSE · Twilio (SMS) · FCM (push) · Docker.
 
 **Work is tracked against the design doc**, with dependencies, acceptance
 criteria (ACs), and open questions.
@@ -25,7 +25,12 @@ app/
   db.py              engine, SessionLocal, get_session, Base
   models/            SQLAlchemy ORM — one module per table, re-exported in __init__
   schemas/           Pydantic wire contracts (validation) — separate from models/
+  api/               routers (events ingestion, snapshot upload URLs) + auth deps
+  alerts/            alert engine + alert forwarding
+  storage/           S3 client, snapshot references, presigned URLs, retention
 alembic/versions/    migrations
+scripts/             operational CLIs (e.g. seed_device)
+docs/                data model, deployment, device integration contract
 tests/               mirrors app/ (tests/models/, tests/schemas/, ...)
 scratch/             local-only notes; gitignored, never committed
 ```
@@ -38,7 +43,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pre-commit install                          # optional
 
-# local services (Postgres on host :5433, S3/MinIO on :9000)
+# local services (Postgres on host :5433, s3mock on :9000)
 docker compose up -d db s3
 
 # env (point tools at compose Postgres)
@@ -158,8 +163,8 @@ Conventions (the step-by-step is handled by the `open-pr` skill):
   `ruff format .` from the project `.venv` and match CI; don't rely on the
   pre-commit hook alone to catch format issues.
 - **Compose Postgres is on host port 5433**, not 5432, to avoid colliding with a
-  local Postgres. The default `MW_DATABASE_URL` points at 5432, so export the
-  5433 URLs (above) when running tests/migrations against compose.
+  local Postgres. `.env.example` already uses 5433, but the code default for
+  `MW_DATABASE_URL` is 5432, so without a `.env` export the 5433 URLs (above).
 - **`metadata` is reserved** on SQLAlchemy's declarative base — the `events`
   column is mapped as the Python attribute `event.meta`.
 

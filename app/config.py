@@ -1,9 +1,7 @@
 """Centralized, environment-driven configuration.
 
-Settings load from environment variables and an optional ``.env`` file. Defaults
-exist only where safe everywhere; environment-specific values (S3 endpoint and
-keys) default to ``None`` and secrets have no usable default, so they fail fast
-when missing outside local.
+Settings load from ``MW_``-prefixed environment variables and an optional ``.env``.
+Secrets have no usable default and fail fast when missing outside local.
 """
 
 from __future__ import annotations
@@ -23,11 +21,7 @@ class Environment(StrEnum):
 
 
 class Settings(BaseSettings):
-    """Application settings.
-
-    Attributes map to the design doc's config needs: DB URL, S3 creds/bucket,
-    Twilio, FCM, signed-URL TTL, retention window, and the auth secret.
-    """
+    """Application settings."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -39,35 +33,32 @@ class Settings(BaseSettings):
     environment: Environment = Environment.LOCAL
 
     # --- Database -----------------------------------------------------------
-    # Default points at the docker-compose Postgres service for local dev.
     database_url: PostgresDsn = Field(
         default="postgresql+psycopg://moo:moo@localhost:5432/mooternity",
     )
-    # Separate database used by the test suite, so running tests never touches
-    # the dev/app database (the suite creates and drops its own schema).
+    # The test suite creates and drops its own schema here, never in the app DB.
     test_database_url: PostgresDsn = Field(
         default="postgresql+psycopg://moo:moo@localhost:5432/mooternity_test",
     )
 
-    # --- Object storage (S3 / MinIO) ---------------------------------------
+    # --- Object storage (S3 / local s3mock) ---------------------------------
     # Endpoint and keys default to None (real AWS, task-role creds). Local dev
-    # sets the MinIO values via .env so they never leak into a real deploy.
+    # sets the s3mock values via .env so they never leak into a real deploy.
     s3_endpoint_url: str | None = Field(
         default=None,
         description="Override for S3-compatible stores (local dev); None for real AWS S3.",
     )
     s3_region: str = "us-east-2"
     s3_bucket: str = "moo-snapshots"
-    # Key prefix all snapshot objects live under. References outside the
-    # configured bucket + this prefix are rejected (the trust boundary for
-    # edge-uploaded snapshot URLs). Empty string allows the whole bucket.
+    # Trust boundary: references outside the bucket + this prefix are rejected.
+    # An empty string allows the whole bucket.
     s3_snapshot_prefix: str = "snapshots/"
     s3_access_key_id: str | None = Field(default=None)
     s3_secret_access_key: str | None = Field(default=None)
     signed_url_ttl_seconds: int = Field(default=300, ge=1)
 
     # --- Retention ----------------------------------------------------------
-    # Open question in the design doc; default of 90 days is a placeholder.
+    # Placeholder default; the retention period is not yet decided.
     retention_days: int = Field(default=90, ge=1)
 
     # --- Notifications: Twilio (SMS) ---------------------------------------
@@ -122,5 +113,5 @@ def get_settings() -> Settings:
     """
     try:
         return Settings()
-    except ValidationError as exc:  # pragma: no cover - exercised via tests
+    except ValidationError as exc:  # pragma: no cover
         raise RuntimeError(f"Invalid configuration:\n{exc}") from exc

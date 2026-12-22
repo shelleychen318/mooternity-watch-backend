@@ -1,10 +1,4 @@
-"""NotificationPreference model.
-
-A user's per-channel notification settings plus optional quiet hours. The FK to
-``users`` carries a **unique constraint**, enforcing a one-to-one relationship:
-each user has at most one preferences row. Channel flags default to enabled so a
-newly created user has sensible defaults.
-"""
+"""NotificationPreference model: one row per user with channel flags and quiet hours."""
 
 from __future__ import annotations
 

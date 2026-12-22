@@ -1,8 +1,4 @@
-"""Farm model.
-
-A farm is the top-level tenant. Devices, users, events, and alerts are all
-scoped to a farm.
-"""
+"""Farm model: the top-level tenant every other entity is scoped to."""
 
 from __future__ import annotations
 

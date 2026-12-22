@@ -11,7 +11,7 @@ from app.storage.references import (
     resolve_reference,
     validate_reference,
 )
-from tests.storage.conftest import S3Harness
+from tests.conftest import S3Harness
 
 # --- parsing ----------------------------------------------------------------
 

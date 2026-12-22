@@ -1,8 +1,4 @@
-"""Alert Engine unit tests (M6-T1).
-
-Exercise ``create_alert_for_event`` directly against the test session: an
-alert-worthy event produces exactly one ``active`` alert linked to the event.
-"""
+"""Alert Engine: an alert-worthy event produces exactly one ``active`` alert."""
 
 from __future__ import annotations
 

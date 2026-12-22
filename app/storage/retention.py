@@ -1,13 +1,8 @@
 """Retention purge for events and their snapshot objects.
 
-Events outside the retention window (``settings.retention_days`` by default)
-and the snapshot objects they reference are deleted. Objects are deleted before
-rows so a failure cannot leave a row referencing a deleted object; deletes are
-batched since S3 ``delete_objects`` accepts at most 1000 keys per call. With
-``dry_run=True`` the plan is logged and nothing is deleted.
-
-An event's age is taken from ``event_timestamp`` (device capture time), falling
-back to ``received_timestamp`` (server ingestion time).
+Objects are deleted before rows, in batches of 1000 (the ``delete_objects``
+limit). An event's age is ``event_timestamp``, falling back to
+``received_timestamp``.
 """
 
 from __future__ import annotations
@@ -16,35 +11,27 @@ import datetime
 import logging
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, TypeVar
+from typing import TypeVar
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.models import Event
-from app.storage.client import get_s3_client
+from app.storage.client import S3Client, get_s3_client
 from app.storage.references import ReferenceError, parse_reference
-
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from mypy_boto3_s3 import S3Client
-else:
-    S3Client = object
 
 logger = logging.getLogger(__name__)
 
 
 class PurgeError(RuntimeError):
-    """An object deletion failed, so the purge was aborted before deleting rows.
+    """An object deletion failed, so the purge aborted before deleting any rows.
 
-    S3 ``delete_objects`` returns HTTP 200 even when individual keys fail, listing
-    them under ``Errors``. We raise on any such failure so DB rows are never
-    deleted while their snapshot objects remain — which would strand the objects
-    (no row left to find them by).
+    Deleting rows while their objects remain would strand the objects, since no
+    row would be left to find them by.
     """
 
 
-# S3 delete_objects accepts at most 1000 keys per request.
 _DELETE_BATCH_SIZE = 1000
 
 _T = TypeVar("_T")
@@ -70,11 +57,7 @@ class PurgeSummary:
 
 
 def _snapshot_key(event: Event, settings: Settings) -> str | None:
-    """Return the snapshot object key for an event, or ``None``.
-
-    Returns ``None`` when the event has no snapshot reference, the reference is
-    unparseable, or it targets a bucket other than the configured one.
-    """
+    """Return the event's snapshot key, or ``None`` if absent, unparseable, or foreign."""
     snapshot = event.snapshot or {}
     url = snapshot.get("url")
     if not url:
@@ -96,19 +79,10 @@ def purge(
     settings: Settings | None = None,
     client: S3Client | None = None,
 ) -> PurgeSummary:
-    """Purge events older than the cutoff and their snapshot objects.
+    """Purge events at or before ``older_than`` and their snapshot objects.
 
-    Args:
-        older_than: cutoff instant; events at or before it are purged. Defaults
-            to ``now - settings.retention_days``.
-        dry_run: when True, log the plan and delete nothing.
-        session: an open DB session (events live in Postgres).
-        settings: configuration (defaults to the cached settings).
-        client: S3 client (defaults to the cached client).
-
-    Returns:
-        A :class:`PurgeSummary` with the cutoff, the number of events in scope,
-        and the snapshot keys deleted (or that would be deleted in a dry run).
+    ``older_than`` defaults to ``now - settings.retention_days``. Returns the
+    plan with ``dry_run=True`` and deletes nothing.
     """
     settings = settings or get_settings()
     if older_than is None:
@@ -124,10 +98,11 @@ def purge(
     skipped: list[str] = []
     for event in stale:
         key = _snapshot_key(event, settings)
+        url = (event.snapshot or {}).get("url")
         if key is not None:
             keys.append(key)
-        elif (event.snapshot or {}).get("url"):
-            skipped.append((event.snapshot or {}).get("url"))
+        elif url:
+            skipped.append(url)
 
     summary = PurgeSummary(
         dry_run=dry_run,
@@ -169,7 +144,6 @@ def purge(
                 f"Failures: {failed}"
             )
 
-    # Then delete rows.
     for event in stale:
         session.delete(event)
     session.flush()
