@@ -10,7 +10,7 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
-from app.alerts.engine import create_alert_for_event
+from app.alerts.engine import handle_calving_event
 from app.models import Event
 
 
@@ -22,7 +22,7 @@ class AlertForwarder(Protocol):
 
 def handle_alert_worthy(session: Session, event: Event) -> None:
     """Default forwarder: hand the event to the Alert Engine."""
-    create_alert_for_event(session, event)
+    handle_calving_event(session, event)
 
 
 def get_alert_forwarder() -> AlertForwarder:
