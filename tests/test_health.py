@@ -1,9 +1,12 @@
 """Smoke tests for app import and the /health endpoint."""
 
+import logging
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Environment, Settings
-from app.main import app, create_app
+from app.main import _SkipHealthCheckAccessLog, app, create_app
 
 client = TestClient(app)
 
@@ -39,3 +42,24 @@ def test_health_reports_environment_and_stays_live_without_db(monkeypatch):
     assert body["status"] == "ok"
     assert body["environment"] == "staging"
     assert body["database"] == "unavailable"
+
+
+def _access_record(path: str) -> logging.LogRecord:
+    return logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("10.0.0.1:1234", "GET", path, "1.1", 200),
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "kept"),
+    [("/health", False), ("/health?probe=1", False), ("/v1/events", True), ("/healthz", True)],
+)
+def test_access_log_skips_only_health(path: str, kept: bool) -> None:
+    """Health probes are dropped from the access log; other requests are kept."""
+    assert _SkipHealthCheckAccessLog().filter(_access_record(path)) is kept
