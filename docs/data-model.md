@@ -26,6 +26,13 @@ A few conventions worth knowing when extending the model:
   declarative base.
 - **Native enum types** back `alerts.status`, `notifications.status`, and
   `notifications.channel`, so invalid values are rejected by the database.
+- **One open alert per farm.** A `calving_detected` event folds into the farm's
+  open (`active` or `acknowledged`) alert; a new `active` alert is created only
+  when none is open. The Alert Engine serializes this per farm with a row lock
+  on `farms`, and the partial unique index `uq_alerts_one_open_per_farm`
+  (`alerts(farm_id) WHERE status <> 'resolved'`) enforces it in the database.
+  Folded events are not linked to the alert; `alerts.event_id` is the event
+  that opened it.
 - `notifications` doubles as a job queue and has a composite index on
   `(status, next_retry_at)` for efficient polling of due rows.
 

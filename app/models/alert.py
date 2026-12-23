@@ -11,7 +11,7 @@ import datetime
 import enum
 import uuid
 
-from sqlalchemy import DateTime, Enum, ForeignKey
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -26,6 +26,14 @@ class AlertStatus(enum.StrEnum):
 
 class Alert(UUIDPrimaryKey, TimestampMixin, Base):
     __tablename__ = "alerts"
+    __table_args__ = (
+        Index(
+            "uq_alerts_one_open_per_farm",
+            "farm_id",
+            unique=True,
+            postgresql_where=text("status <> 'resolved'"),
+        ),
+    )
 
     farm_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("farms.id", ondelete="CASCADE"),

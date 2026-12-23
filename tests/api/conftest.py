@@ -44,7 +44,13 @@ def client(db_session: Session) -> Iterator[TestClient]:
             session.begin_nested()
 
     def _override_get_session() -> Iterator[Session]:
-        yield db_session
+        try:
+            yield db_session
+        except Exception:
+            # Mirror ``get_session``'s close(): a failed request's work is
+            # discarded, never left pending for a later commit.
+            db_session.rollback()
+            raise
 
     app = create_app()
     app.dependency_overrides[get_session] = _override_get_session

@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.alerts.forwarding import get_alert_forwarder
 from app.models import Alert, Event
 from tests.api.conftest import ForwarderSpy
 from tests.conftest import make_device
@@ -219,16 +220,16 @@ def test_non_dedupe_integrity_error_is_surfaced(
     make_device(db_session, device_key=VALID_KEY)
     payload = _make_event_payload()
 
-    real_commit = db_session.commit
+    real_flush = db_session.flush
 
-    def _commit_raises_on_event() -> None:
+    def _flush_raises_on_event(*args: Any, **kwargs: Any) -> None:
         # Only sabotage the handler's event insert, not device-auth's
-        # ``last_seen_at`` commit which runs first on the same session.
+        # ``last_seen_at`` write which runs first on the same session.
         if any(isinstance(obj, Event) for obj in db_session.new):
             raise IntegrityError("forced", params=None, orig=Exception("boom"))
-        real_commit()
+        real_flush(*args, **kwargs)
 
-    monkeypatch.setattr(db_session, "commit", _commit_raises_on_event)
+    monkeypatch.setattr(db_session, "flush", _flush_raises_on_event)
 
     with pytest.raises(IntegrityError):
         _post(client, payload)
@@ -329,4 +330,39 @@ def test_reposted_calving_event_creates_only_one_alert(
     _post(client, payload)
 
     # The dedupe hit on the second post never reaches the Alert Engine.
+    assert _count_alerts(db_session) == 1
+
+
+def test_repeat_calving_events_on_one_farm_fold_into_one_alert(
+    client: TestClient, db_session: Session
+) -> None:
+    make_device(db_session, device_key=VALID_KEY)
+
+    assert _post(client, _make_event_payload(event_id="evt_stage_1")).status_code == 201
+    assert _post(client, _make_event_payload(event_id="evt_stage_2")).status_code == 201
+
+    assert _count_events(db_session, "evt_stage_1") == 1
+    assert _count_events(db_session, "evt_stage_2") == 1
+    assert _count_alerts(db_session) == 1
+
+
+def test_alert_failure_persists_nothing_and_retry_reprocesses(
+    client: TestClient, db_session: Session
+) -> None:
+    """Event and alert commit together, so a failed handoff is retried in full."""
+    make_device(db_session, device_key=VALID_KEY)
+    payload = _make_event_payload()
+
+    def _failing_forwarder(session: Session, event: Event) -> None:
+        raise RuntimeError("alert engine down")
+
+    client.app.dependency_overrides[get_alert_forwarder] = lambda: _failing_forwarder
+    lenient = TestClient(client.app, raise_server_exceptions=False)
+    assert _post(lenient, payload).status_code == 500
+    assert _count_events(db_session, payload["event_id"]) == 0
+    assert _count_alerts(db_session) == 0
+
+    del client.app.dependency_overrides[get_alert_forwarder]
+    assert _post(client, payload).status_code == 201
+    assert _count_events(db_session, payload["event_id"]) == 1
     assert _count_alerts(db_session) == 1

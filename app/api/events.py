@@ -1,7 +1,8 @@
 """Event ingestion endpoint.
 
 ``POST /v1/events`` validates an event against the versioned schema, persists it
-as a single ``events`` row, and dedupes retries by ``event_id``.
+as a single ``events`` row, and dedupes retries by ``event_id``. The event and
+any alert handling commit in one transaction.
 """
 
 from __future__ import annotations
@@ -60,16 +61,20 @@ def create_event(
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False)) from exc
 
+    # One transaction per request: the event insert and the alert handling
+    # commit together. If the Alert Engine fails, nothing is persisted, so the
+    # device's retry finds no event row and is reprocessed in full.
     event = _to_event(payload, device)
-    session.add(event)
+    savepoint = session.begin_nested()
     try:
-        session.commit()
+        session.add(event)
+        session.flush()
     except IntegrityError:
         # The expected cause is the ``event_id`` unique constraint — a retried
-        # push. Roll back and return the originally-stored row so the retry is a
-        # no-op success. Any other integrity failure (or a same-id row that is
-        # not this device's event) is not the dedupe case and is re-raised.
-        session.rollback()
+        # push. Roll back the savepoint and return the originally-stored row so
+        # the retry is a no-op success. Any other integrity failure (or a
+        # same-id row that is not this device's event) is re-raised.
+        savepoint.rollback()
         existing = session.scalar(
             select(Event).where(
                 Event.event_id == payload.event_id,
@@ -85,7 +90,7 @@ def create_event(
 
     if classify(payload.event_type) is HandlingPath.ALERT_WORTHY:
         forward_alert(session, event)
-        session.commit()
+    session.commit()
 
     return CreateEventResponse(
         event_id=event.event_id,
