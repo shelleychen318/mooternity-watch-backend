@@ -2,7 +2,8 @@
 
 Turns an alert-worthy event into a persisted alert. Repeat events on a farm fold
 into that farm's open (``active`` or ``acknowledged``) alert; a new alert is
-created only when the farm has none open.
+created only when the farm has none open. Status changes after creation live in
+``app.alerts.lifecycle``.
 """
 
 from __future__ import annotations
