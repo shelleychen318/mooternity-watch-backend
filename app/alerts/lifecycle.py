@@ -10,9 +10,11 @@ acknowledged   no-op              → resolved
 resolved       InvalidTransition  no-op
 =============  =================  ==========
 
-No-ops leave stored timestamps unchanged. Each operation locks the alert row so
-concurrent actions serialize. Operations flush but never commit; the caller owns
-the transaction.
+No-ops leave stored timestamps unchanged. Each operation locks the farm row
+(the same lock the Alert Engine takes) and then the alert row, so actions
+serialize with each other and with event ingestion. Without the farm lock,
+ingestion could fold a new event into an alert that is being resolved.
+Operations flush but never commit; the caller owns the transaction.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Alert, AlertStatus, User
+from app.models import Alert, AlertStatus, Farm, User
 
 logger = logging.getLogger(__name__)
 
@@ -65,14 +67,25 @@ class AckResult:
 
 
 def _now(now: datetime.datetime | None) -> datetime.datetime:
-    return now if now is not None else datetime.datetime.now(datetime.UTC)
+    if now is None:
+        return datetime.datetime.now(datetime.UTC)
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    return now
 
 
 def _load_for_update(session: Session, alert_id: uuid.UUID, user: User) -> Alert:
-    alert = session.scalar(select(Alert).where(Alert.id == alert_id).with_for_update())
-    # A cross-farm alert raises the same error as a missing one, so callers
-    # cannot learn whether another farm's alert exists.
-    if alert is None or alert.farm_id != user.farm_id:
+    # Lock order farm -> alert matches handle_calving_event, which avoids
+    # deadlocks. FOR NO KEY UPDATE also matches it, since the event insert's FK
+    # check holds KEY SHARE on the farm row.
+    session.execute(select(Farm.id).where(Farm.id == user.farm_id).with_for_update(key_share=True))
+    # Filtering on the user's farm means a cross-farm alert is never locked and
+    # raises the same error as a missing one, so callers cannot learn whether
+    # another farm's alert exists.
+    alert = session.scalar(
+        select(Alert).where(Alert.id == alert_id, Alert.farm_id == user.farm_id).with_for_update()
+    )
+    if alert is None:
         raise AlertNotFound(alert_id)
     return alert
 
@@ -98,6 +111,7 @@ def acknowledge_alert(
     ``first_ack=False``. Raises ``InvalidTransition`` for a resolved alert and
     ``AlertNotFound`` for a missing or cross-farm alert.
     """
+    timestamp = _now(now)
     alert = _load_for_update(session, alert_id, user)
     extra = _log_extra(alert, user)
 
@@ -110,7 +124,7 @@ def acknowledge_alert(
         return AckResult(alert=alert, first_ack=False)
 
     alert.status = AlertStatus.ACKNOWLEDGED
-    alert.acknowledged_at = _now(now)
+    alert.acknowledged_at = timestamp
     session.flush()
     logger.info("alert acknowledged", extra=extra)
     return AckResult(alert=alert, first_ack=True)
@@ -131,15 +145,18 @@ def resolve_alert(
     cross-farm alert.
     """
     outcome = ResolutionOutcome(outcome)  # rejects unknown values with ValueError
+    timestamp = _now(now)
     alert = _load_for_update(session, alert_id, user)
-    extra = {**_log_extra(alert, user), "outcome": outcome.value}
+    extra = _log_extra(alert, user)
 
     if alert.status is AlertStatus.RESOLVED:
-        logger.info("alert resolve no-op", extra=extra)
+        # The outcome that actually resolved the alert isn't stored; log this
+        # call's outcome under a different key so the two aren't confused.
+        logger.info("alert resolve no-op", extra={**extra, "requested_outcome": outcome.value})
         return alert
 
     alert.status = AlertStatus.RESOLVED
-    alert.resolved_at = _now(now)
+    alert.resolved_at = timestamp
     session.flush()
-    logger.info("alert resolved", extra=extra)
+    logger.info("alert resolved", extra={**extra, "outcome": outcome.value})
     return alert

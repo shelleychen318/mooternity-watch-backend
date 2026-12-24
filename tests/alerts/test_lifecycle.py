@@ -156,3 +156,13 @@ def test_cross_farm_user_not_found(db_session: Session, alert: Alert) -> None:
     assert stored.status is AlertStatus.ACTIVE
     assert stored.acknowledged_at is None
     assert stored.resolved_at is None
+
+
+def test_naive_now_rejected(db_session: Session, alert: Alert, user: User) -> None:
+    naive = datetime.datetime(2026, 3, 1, 12, 0)
+    with pytest.raises(ValueError):
+        acknowledge_alert(db_session, alert.id, user, now=naive)
+    with pytest.raises(ValueError):
+        resolve_alert(db_session, alert.id, user, ResolutionOutcome.CALF_BORN, now=naive)
+
+    assert _reload(db_session, alert.id).status is AlertStatus.ACTIVE
