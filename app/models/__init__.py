@@ -11,6 +11,7 @@ from app.models.farm import Farm
 from app.models.notification import (
     Notification,
     NotificationChannel,
+    NotificationKind,
     NotificationStatus,
 )
 from app.models.notification_preference import NotificationPreference
@@ -25,6 +26,7 @@ __all__ = [
     "Farm",
     "Notification",
     "NotificationChannel",
+    "NotificationKind",
     "NotificationPreference",
     "NotificationStatus",
     "TimestampMixin",

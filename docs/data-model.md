@@ -11,7 +11,7 @@ migrations. The entities:
 | `users` | Producers/operators; feeds notification recipients. |
 | `events` | Every detection pushed by a device (unique `event_id`, JSONB payload). |
 | `alerts` | Alert lifecycle: `active → acknowledged → resolved`. |
-| `notifications` | Outbound notification queue (`pending → sent/failed`, with retries). |
+| `notifications` | Outbound notification queue (`pending → sent/failed/cancelled`, with retries). Each row is one tier (`kind` + `sequence`) for one user and channel. |
 | `notification_preferences` | Per-user channel settings + quiet hours (one-to-one with a user). |
 
 A few conventions worth knowing when extending the model:
@@ -24,8 +24,8 @@ A few conventions worth knowing when extending the model:
   hold nested, evolving payload sections. The `metadata` column is exposed as the
   Python attribute `event.meta`, because `metadata` is reserved on SQLAlchemy's
   declarative base.
-- **Native enum types** back `alerts.status`, `notifications.status`, and
-  `notifications.channel`, so invalid values are rejected by the database.
+- **Native enum types** back `alerts.status`, `notifications.status`,
+  `notifications.channel`, and `notifications.kind`, so invalid values are rejected by the database.
 - **One open alert per farm.** A `calving_detected` event folds into the farm's
   open (`active` or `acknowledged`) alert; a new `active` alert is created only
   when none is open. The Alert Engine serializes this per farm with a row lock
@@ -33,8 +33,19 @@ A few conventions worth knowing when extending the model:
   (`alerts(farm_id) WHERE status <> 'resolved'`) enforces it in the database.
   Folded events are not linked to the alert; `alerts.event_id` is the event
   that opened it.
-- `notifications` doubles as a job queue and has a composite index on
-  `(status, next_retry_at)` for efficient polling of due rows.
+- `notifications` doubles as a job queue. `kind` (`initial`, `check_in`,
+  `critical`) and `sequence` (`0` unless repeated) identify the tier, and
+  `due_at` is when the row may be sent. `(status, due_at)` and
+  `(status, next_retry_at)` index the due and retry polls. `cancelled` marks a
+  row that should not be sent.
+- **Idempotent enqueue.** `uq_notifications_tier` on
+  `(alert_id, user_id, channel, kind, sequence)` allows one row per tier per
+  recipient channel; enqueue uses `ON CONFLICT DO NOTHING`.
+- **Initial notifications.** A new alert enqueues one `initial` row, due now,
+  per farm user per enabled channel, in the alert's transaction; folded events
+  enqueue none. Quiet hours do not apply. Without a preferences row, SMS is on
+  and email off. SMS needs `users.phone`, email needs `users.email`, and push is
+  not enqueued.
 
 ## Migrations
 

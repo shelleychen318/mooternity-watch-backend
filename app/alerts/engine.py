@@ -4,17 +4,21 @@ Turns an alert-worthy event into a persisted alert. Repeat events on a farm fold
 into that farm's open (``active`` or ``acknowledged``) alert; a new alert is
 created only when the farm has none open. Status changes after creation live in
 ``app.alerts.lifecycle``.
+
+A new alert enqueues its initial notifications in the same transaction.
 """
 
 from __future__ import annotations
 
+import datetime
 import logging
 from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Alert, AlertStatus, Event, Farm
+from app.alerts import notifications
+from app.models import Alert, AlertStatus, Event, Farm, NotificationKind
 
 logger = logging.getLogger(__name__)
 
@@ -50,4 +54,11 @@ def handle_calving_event(session: Session, event: Event) -> AlertOutcome:
     session.add(alert)
     session.flush()  # assign alert.id without committing
     logger.info("alert created", extra={**log_extra, "alert_id": str(alert.id)})
+    notifications.enqueue(
+        session,
+        alert,
+        NotificationKind.INITIAL,
+        notifications.resolve_recipients(session, alert.farm_id),
+        due_at=datetime.datetime.now(datetime.UTC),
+    )
     return AlertOutcome(alert=alert, created=True)

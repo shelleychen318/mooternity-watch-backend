@@ -15,10 +15,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.alerts import engine as alert_engine
 from app.alerts.forwarding import get_alert_forwarder
-from app.models import Alert, Event
+from app.models import Alert, Event, Farm, Notification, NotificationKind
 from tests.api.conftest import ForwarderSpy
-from tests.conftest import make_device
+from tests.conftest import make_device, make_user
 
 EVENTS_PATH = "/v1/events"
 VALID_KEY = "dev_seeded_key_for_tests"
@@ -366,3 +367,38 @@ def test_alert_failure_persists_nothing_and_retry_reprocesses(
     assert _post(client, payload).status_code == 201
     assert _count_events(db_session, payload["event_id"]) == 1
     assert _count_alerts(db_session) == 1
+
+
+def _count_notifications(session: Session) -> int:
+    return session.scalar(select(func.count()).select_from(Notification))
+
+
+def test_new_alert_enqueues_initial_notification_and_fold_does_not(
+    client: TestClient, db_session: Session
+) -> None:
+    device = make_device(db_session, device_key=VALID_KEY)
+    make_user(db_session, farm=db_session.get(Farm, device.farm_id))
+    assert _post(client, _make_event_payload(event_id="evt_n_1")).status_code == 201
+    rows = list(db_session.scalars(select(Notification)))
+    assert len(rows) == 1
+    assert rows[0].kind is NotificationKind.INITIAL
+    assert _post(client, _make_event_payload(event_id="evt_n_2")).status_code == 201
+    assert _count_notifications(db_session) == 1
+
+
+def test_enqueue_failure_persists_no_alert_or_event(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device = make_device(db_session, device_key=VALID_KEY)
+    make_user(db_session, farm=db_session.get(Farm, device.farm_id))
+    payload = _make_event_payload()
+
+    def _boom(*args: Any, **kwargs: Any) -> int:
+        raise RuntimeError("enqueue failed")
+
+    monkeypatch.setattr(alert_engine.notifications, "enqueue", _boom)
+    lenient = TestClient(client.app, raise_server_exceptions=False)
+    assert _post(lenient, payload).status_code == 500
+    assert _count_events(db_session, payload["event_id"]) == 0
+    assert _count_alerts(db_session) == 0
+    assert _count_notifications(db_session) == 0
