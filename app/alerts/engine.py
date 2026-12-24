@@ -10,7 +10,6 @@ A new alert enqueues its initial notifications in the same transaction.
 
 from __future__ import annotations
 
-import datetime
 import logging
 from dataclasses import dataclass
 
@@ -59,6 +58,5 @@ def handle_calving_event(session: Session, event: Event) -> AlertOutcome:
         alert,
         NotificationKind.INITIAL,
         notifications.resolve_recipients(session, alert.farm_id),
-        due_at=datetime.datetime.now(datetime.UTC),
     )
     return AlertOutcome(alert=alert, created=True)

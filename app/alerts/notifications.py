@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
@@ -49,7 +50,7 @@ def channel_flags(pref: NotificationPreference | None) -> ChannelFlags:
 
 def resolve_recipients(
     session: Session,
-    farm_id,
+    farm_id: uuid.UUID,
     *,
     users: Iterable[User] | None = None,
 ) -> list[Recipient]:
@@ -81,8 +82,6 @@ def resolve_recipients(
         flags = channel_flags(prefs.get(user.id))
         if flags.sms and user.phone:
             recipients.append((user, NotificationChannel.SMS))
-        if flags.push:
-            logger.debug("push not enqueued", extra={"user_id": str(user.id)})
         if flags.email and user.email:
             recipients.append((user, NotificationChannel.EMAIL))
     return recipients
@@ -95,11 +94,12 @@ def enqueue(
     recipients: Sequence[Recipient],
     *,
     sequence: int = 0,
-    due_at: datetime.datetime,
+    due_at: datetime.datetime | None = None,
 ) -> int:
     """Insert a ``pending`` row per recipient, skipping existing ones; return the count.
 
-    Does not commit.
+    ``due_at`` defaults to the database's ``now()``, the clock the worker polls
+    against. Does not commit.
     """
     if not recipients:
         return 0
@@ -111,8 +111,8 @@ def enqueue(
             "status": NotificationStatus.PENDING,
             "kind": kind,
             "sequence": sequence,
-            "due_at": due_at,
             "attempts": 0,
+            **({"due_at": due_at} if due_at is not None else {}),
         }
         for user, channel in recipients
     ]

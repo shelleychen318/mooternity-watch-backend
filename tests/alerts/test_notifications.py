@@ -108,9 +108,8 @@ def test_new_alert_enqueues_initial_rows(db_session: Session) -> None:
     make_user(db_session, farm=make_farm(db_session, name="other"), name="elsewhere")
     event = make_event(db_session, farm=farm)
 
-    before = datetime.datetime.now(datetime.UTC)
     outcome = handle_calving_event(db_session, event)
-    after = datetime.datetime.now(datetime.UTC)
+    db_now = db_session.scalar(select(func.now()))
 
     rows = _notifications(db_session, outcome.alert.id)
     assert {(r.user_id, r.channel) for r in rows} == {
@@ -122,18 +121,19 @@ def test_new_alert_enqueues_initial_rows(db_session: Session) -> None:
         assert r.kind is NotificationKind.INITIAL
         assert r.sequence == 0
         assert r.status is NotificationStatus.PENDING
-        assert before <= r.due_at <= after
+        assert r.due_at == db_now  # due immediately, on the DB clock
 
 
 def test_quiet_hours_do_not_block_initial(db_session: Session) -> None:
     farm = make_farm(db_session)
     user = make_user(db_session, farm=farm)
-    now = datetime.datetime.now(datetime.UTC)
+    # A full-day window (00:00-23:59) covers any time of day without wrapping
+    # past midnight, so the test doesn't depend on when it runs.
     _prefs(
         db_session,
         user,
-        quiet_hours_start=(now - datetime.timedelta(hours=1)).time(),
-        quiet_hours_end=(now + datetime.timedelta(hours=1)).time(),
+        quiet_hours_start=datetime.time(0, 0),
+        quiet_hours_end=datetime.time(23, 59, 59),
     )
     outcome = handle_calving_event(db_session, make_event(db_session, farm=farm))
     assert len(_notifications(db_session, outcome.alert.id)) == 1
@@ -154,7 +154,7 @@ def test_folded_event_enqueues_nothing(db_session: Session) -> None:
     assert first.alert.id == second.alert.id
 
 
-def test_enqueue_failure_propagates(db_session: Session, monkeypatch) -> None:
+def test_enqueue_failure_raises(db_session: Session, monkeypatch) -> None:
     def boom(*args, **kwargs):
         raise RuntimeError("enqueue failed")
 
