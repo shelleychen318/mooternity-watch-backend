@@ -11,6 +11,9 @@ Schedule, measured from the alert's persisted ``created_at``:
   recipient if the alert is still ``active``. If someone acknowledged it first,
   the warning goes to the acknowledging user only (see ``schedule_critical``).
 - Resolution cancels pending rows and stops both tiers.
+- Alerts older than ``STALE_AFTER`` are skipped and logged. Without the cutoff, the
+  first sweep after a deploy or a long outage would send critical warnings for
+  alerts that were left open days ago.
 
 Only the current check-in is enqueued. Intervals missed while no sweep ran are
 not backfilled, so a restart produces one check-in instead of a burst. Like initial
@@ -44,6 +47,9 @@ logger = logging.getLogger(__name__)
 
 CHECK_IN_INTERVAL = datetime.timedelta(minutes=30)
 CRITICAL_AFTER = datetime.timedelta(hours=2)
+# Stage II calving rarely runs past a few hours, so a warning after this is noise.
+# The margin past CRITICAL_AFTER still covers a worker outage of a few hours.
+STALE_AFTER = datetime.timedelta(hours=6)
 
 
 def check_in_sequence(alert: Alert, now: datetime.datetime) -> int:
@@ -73,6 +79,12 @@ def run_schedule_sweep(session: Session, *, now: datetime.datetime) -> int:
 
     inserted = 0
     for alert in alerts:
+        if now - alert.created_at > STALE_AFTER:
+            logger.info(
+                "stale alert skipped by schedule sweep",
+                extra={"alert_id": str(alert.id), "created_at": alert.created_at.isoformat()},
+            )
+            continue
         recipients = resolve_recipients(session, alert.farm_id)
         n = check_in_sequence(alert, now)
         if n * CHECK_IN_INTERVAL < CRITICAL_AFTER:
@@ -98,8 +110,11 @@ def run_schedule_sweep(session: Session, *, now: datetime.datetime) -> int:
 def schedule_critical(session: Session, alert: Alert, user: User, *, now: datetime.datetime) -> int:
     """Queue the two-hour warning for the acknowledging user; return rows added.
 
-    Due at ``created_at + CRITICAL_AFTER``, or ``now`` if that has passed. Call
-    on first acknowledgement only, under the alert row lock.
+    Due at ``created_at + CRITICAL_AFTER``, or ``now`` if that has passed. Pending
+    critical rows for other users, queued by a sweep before the acknowledgement,
+    are cancelled, unless ``user`` has no deliverable channel, in which case they
+    stay queued so someone still gets the warning. Call on first acknowledgement
+    only, under the alert row lock.
     """
     recipients = resolve_recipients(session, alert.farm_id, users=[user])
     if not recipients:
@@ -108,6 +123,7 @@ def schedule_critical(session: Session, alert: Alert, user: User, *, now: dateti
             extra={"alert_id": str(alert.id), "user_id": str(user.id)},
         )
         return 0
+    cancel_pending(session, alert, [NotificationKind.CRITICAL], exclude_user=user)
     return enqueue(
         session,
         alert,
@@ -117,16 +133,28 @@ def schedule_critical(session: Session, alert: Alert, user: User, *, now: dateti
     )
 
 
-def cancel_pending(session: Session, alert: Alert, kinds: Iterable[NotificationKind]) -> int:
-    """Mark the alert's ``pending`` rows of ``kinds`` as ``cancelled``; return the count."""
+def cancel_pending(
+    session: Session,
+    alert: Alert,
+    kinds: Iterable[NotificationKind],
+    *,
+    exclude_user: User | None = None,
+) -> int:
+    """Mark the alert's ``pending`` rows of ``kinds`` as ``cancelled``; return the count.
+
+    Rows for ``exclude_user`` are left alone.
+    """
     kinds = list(kinds)
+    conditions = [
+        Notification.alert_id == alert.id,
+        Notification.status == NotificationStatus.PENDING,
+        Notification.kind.in_(kinds),
+    ]
+    if exclude_user is not None:
+        conditions.append(Notification.user_id != exclude_user.id)
     result = session.execute(
         update(Notification)
-        .where(
-            Notification.alert_id == alert.id,
-            Notification.status == NotificationStatus.PENDING,
-            Notification.kind.in_(kinds),
-        )
+        .where(*conditions)
         .values(status=NotificationStatus.CANCELLED)
         .execution_options(synchronize_session="fetch")
     )

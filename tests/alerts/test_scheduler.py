@@ -6,7 +6,7 @@ import datetime
 import logging
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from app.alerts.lifecycle import ResolutionOutcome, acknowledge_alert, resolve_alert
@@ -229,3 +229,71 @@ def test_resolve_cancels_all_pending(db_session: Session, alert: Alert, users) -
 
     run_schedule_sweep(db_session, now=at(hours=3))
     assert len(_rows(db_session, alert)) == len(rows)
+
+
+def test_ack_after_sweep_critical_cancels_other_users(
+    db_session: Session, alert: Alert, users
+) -> None:
+    a, b = users
+    run_schedule_sweep(db_session, now=at(hours=2))
+    acknowledge_alert(db_session, alert.id, b, now=at(hours=2, minutes=5))
+
+    rows = _rows(db_session, alert, NotificationKind.CRITICAL)
+    assert {(r.user_id, r.status) for r in rows} == {
+        (a.id, NotificationStatus.CANCELLED),
+        (b.id, NotificationStatus.PENDING),
+    }
+
+
+def test_ack_without_channel_keeps_others_critical(
+    db_session: Session, alert: Alert, users
+) -> None:
+    run_schedule_sweep(db_session, now=at(hours=2))
+    no_channel = make_user(db_session, farm=db_session.get(Farm, alert.farm_id), phone=None)
+    acknowledge_alert(db_session, alert.id, no_channel, now=at(hours=2, minutes=5))
+
+    rows = _rows(db_session, alert, NotificationKind.CRITICAL)
+    assert len(rows) == 3
+    assert {r.status for r in rows} == {NotificationStatus.PENDING}
+
+
+# --- Sweep edge cases -------------------------------------------------------
+
+
+def test_sweep_skips_stale_alerts(db_session: Session, alert: Alert, users) -> None:
+    assert run_schedule_sweep(db_session, now=at(hours=6, minutes=1)) == 0
+    assert _rows(db_session, alert) == []
+
+
+def test_sweep_with_no_deliverable_users(db_session: Session, alert: Alert) -> None:
+    make_user(db_session, farm=db_session.get(Farm, alert.farm_id), phone=None)
+    assert run_schedule_sweep(db_session, now=at(minutes=30)) == 0
+    assert run_schedule_sweep(db_session, now=at(hours=2)) == 0
+    assert _rows(db_session, alert) == []
+
+
+def test_sweep_skips_locked_alert(test_engine: Engine, _schema: None) -> None:
+    # Needs committed rows so a second connection can see and lock them.
+    with Session(test_engine) as setup:
+        farm = make_farm(setup, name="Lock Farm")
+        alert = make_alert(setup, event=make_event(setup, farm=farm, event_id="evt_lock"))
+        make_user(setup, farm=farm)
+        alert.created_at = T0
+        setup.commit()
+        alert_id, farm_id = alert.id, farm.id
+
+    try:
+        with test_engine.connect() as locker, locker.begin():
+            locker.execute(select(Alert.id).where(Alert.id == alert_id).with_for_update())
+            with Session(test_engine) as sweeper:
+                assert run_schedule_sweep(sweeper, now=at(minutes=30)) == 0
+                sweeper.rollback()
+
+        with Session(test_engine) as sweeper:
+            assert run_schedule_sweep(sweeper, now=at(minutes=30)) == 1
+            sweeper.rollback()
+    finally:
+        with Session(test_engine) as cleanup:
+            cleanup.execute(delete(Alert).where(Alert.id == alert_id))
+            cleanup.execute(delete(Farm).where(Farm.id == farm_id))
+            cleanup.commit()
