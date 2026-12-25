@@ -303,6 +303,9 @@ export MW_DATABASE_URL="postgresql+psycopg://moo:moo@localhost:5433/mooternity"
 python -m scripts.seed_device --farm-name "Local Test Farm"
 ```
 
+To verify a deploy end to end (snapshot upload through alert creation), follow
+[prod-e2e-testing.md](prod-e2e-testing.md).
+
 ## ECS Express Mode — things to know
 
 Express is the "hand it an image, it wires the rest" experience. A few behaviors

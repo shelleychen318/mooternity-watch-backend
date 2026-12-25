@@ -10,6 +10,7 @@ from app import __version__
 from app.api import events, snapshots
 from app.config import get_settings
 from app.db import check_connection
+from app.logging_config import configure_logging
 
 
 class _SkipHealthCheckAccessLog(logging.Filter):
@@ -32,6 +33,7 @@ logging.getLogger("uvicorn.access").addFilter(_SkipHealthCheckAccessLog())
 
 
 def create_app() -> FastAPI:
+    configure_logging()
     settings = get_settings()
     app = FastAPI(
         title="Moo-ternity Watch Backend",
