@@ -14,6 +14,9 @@ No-ops leave stored timestamps unchanged. Each operation locks the farm row
 (the same lock the Alert Engine takes) and then the alert row, so actions
 serialize with each other and with event ingestion. Without the farm lock,
 ingestion could fold a new event into an alert that is being resolved.
+Acknowledging cancels pending check-ins and queues the two-hour warning for the
+acknowledging user. Resolving cancels every pending notification for the alert.
+
 Operations flush but never commit; the caller owns the transaction.
 """
 
@@ -28,7 +31,8 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Alert, AlertStatus, Farm, User
+from app.alerts.scheduler import cancel_pending, schedule_critical
+from app.models import Alert, AlertStatus, Farm, NotificationKind, User
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +111,9 @@ def acknowledge_alert(
 ) -> AckResult:
     """Move an ``active`` alert to ``acknowledged``; the alert stays open.
 
+    The first acknowledgement cancels pending check-ins and queues the critical
+    warning for ``user``.
+
     Acknowledging an already-acknowledged alert is a no-op with
     ``first_ack=False``. Raises ``InvalidTransition`` for a resolved alert and
     ``AlertNotFound`` for a missing or cross-farm alert.
@@ -126,6 +133,8 @@ def acknowledge_alert(
     alert.status = AlertStatus.ACKNOWLEDGED
     alert.acknowledged_at = timestamp
     session.flush()
+    cancel_pending(session, alert, [NotificationKind.CHECK_IN])
+    schedule_critical(session, alert, user, now=timestamp)
     logger.info("alert acknowledged", extra=extra)
     return AckResult(alert=alert, first_ack=True)
 
@@ -158,5 +167,6 @@ def resolve_alert(
     alert.status = AlertStatus.RESOLVED
     alert.resolved_at = timestamp
     session.flush()
+    cancel_pending(session, alert, list(NotificationKind))
     logger.info("alert resolved", extra={**extra, "outcome": outcome.value})
     return alert
